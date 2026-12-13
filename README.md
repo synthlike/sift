@@ -3,7 +3,7 @@
 sift is a simple CLI tool for extracting function selectors from Solidity source code.  
 It can be used to maintain a local database of function selectors parsed from Solidity code.
 
-Support for SQLite and Vyper is planned for future releases.
+SQLite is bundled. Vyper support is planned.
 
 **Note:** This is a personal learning project. While functional, it may not cover every edge case in the Solidity grammar.
 
@@ -68,8 +68,38 @@ $ ./sift --json assets/erc20.sol
 Sift can also be run against a directory of Solidity files, and duplicates can be removed using jq.
 
 ```bash
-$ ./sift --json assets | jq 'unique_by(.selector)'
+$ ./sift --json assets | jq 'unique_by(.signature)'
 ```
+
+Deduplicate by signature to preserve distinct signatures with the same four-byte selector.
+
+## Local SQLite index
+
+```bash
+sift index ./assets
+sift lookup 0xa9059cbb
+sift search transfer
+sift hash "transfer(address,uint256)"
+sift stats --json
+```
+
+The default database is `sift.sqlite3` in the current directory. Use the same
+`--db PATH` for indexing and querying from different directories. All commands
+accept `--json`. Direct extraction and `hash` work without a database.
+
+- `index PATH` scans a file or a directory of Solidity files and prints database
+  totals. Each successful import replaces the declarations for that canonical
+  path in one transaction. Files with read errors or parser warnings retain
+  their previous entries. Deleted or renamed files are not pruned automatically.
+  To rebuild from current sources, index into a new database.
+- `lookup SELECTOR` accepts eight hexadecimal digits with an optional `0x`
+  prefix and returns every matching signature.
+- `search TEXT` matches a literal substring of the full signature, ignoring ASCII
+  case. Each result includes the number of declarations across indexed files.
+- `hash SIGNATURE` hashes the exact input. Use canonical ABI types such as
+  `uint256` and omit spaces and parameter names.
+- `stats` counts indexed files, distinct signatures, distinct selectors and
+  total declaration occurrences.
 
 ## Testing
 
