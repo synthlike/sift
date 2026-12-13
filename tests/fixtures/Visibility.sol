@@ -4,6 +4,7 @@ pragma solidity ^0.8.13;
 contract Visibility {
     uint public count;
     uint private hidden;
+    uint implicitInternal;
     mapping(address => uint) public balances;
 
     function transfer(address to, uint amount) external {

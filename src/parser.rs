@@ -65,7 +65,7 @@ impl Parser {
 
     pub fn parse_variable(&mut self) -> Result<Variable, String> {
         let type_name = self.parse_type()?;
-        let visibility = self.parse_visibility()?;
+        let visibility = self.parse_visibility(Visibility::Internal);
 
         let name = match self.current() {
             Token::Identifier(n) => {
@@ -110,7 +110,7 @@ impl Parser {
         let parameters = self.parse_parameter_list()?;
         self.expect(Token::RightParen)?;
 
-        let visibility = self.parse_visibility()?;
+        let visibility = self.parse_visibility(Visibility::Public);
         let mutability = self.parse_state_mutability();
         let returns = if self.current() == &Token::Returns {
             self.advance();
@@ -243,28 +243,16 @@ impl Parser {
         }
     }
 
-    fn parse_visibility(&mut self) -> Result<Visibility, String> {
-        let vis = match self.current() {
-            Token::External => {
-                self.advance();
-                Visibility::External
-            }
-            Token::Public => {
-                self.advance();
-                Visibility::Public
-            }
-            Token::Internal => {
-                self.advance();
-                Visibility::Internal
-            }
-            Token::Private => {
-                self.advance();
-                Visibility::Private
-            }
-            _ => Visibility::Public,
+    fn parse_visibility(&mut self, default: Visibility) -> Visibility {
+        let visibility = match self.current() {
+            Token::External => Visibility::External,
+            Token::Public => Visibility::Public,
+            Token::Internal => Visibility::Internal,
+            Token::Private => Visibility::Private,
+            _ => return default,
         };
-
-        Ok(vis)
+        self.advance();
+        visibility
     }
 
     fn parse_state_mutability(&mut self) -> Option<Mutability> {
