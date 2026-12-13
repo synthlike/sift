@@ -70,3 +70,9 @@ Sift can also be run against a directory of Solidity files, and duplicates can b
 ```bash
 $ ./sift --json assets | jq 'unique_by(.selector)'
 ```
+
+## Testing
+
+Run `cargo test` for unit and integration tests. With Solidity 0.8.13 or a later
+0.8.x compiler on your PATH, run `cargo test --test solc -- --ignored` to compare
+signatures and selectors against the compiler for three standalone contracts.
