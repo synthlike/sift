@@ -77,8 +77,8 @@ Deduplicate by signature to preserve distinct signatures with the same four-byte
 
 ```bash
 sift index ./assets
-sift lookup 0xa9059cbb
-sift search transfer
+sift lookup 0xa9059cbb --sources
+sift search transfer --sources --json
 sift hash "transfer(address,uint256)"
 sift stats --json
 ```
@@ -88,10 +88,14 @@ The default database is `sift.sqlite3` in the current directory. Use the same
 accept `--json`. Direct extraction and `hash` work without a database.
 
 - `index PATH` scans a file or a directory of Solidity files and prints database
-  totals. Each successful import replaces the declarations for that canonical
-  path in one transaction. Files with read errors or parser warnings retain
-  their previous entries. Deleted or renamed files are not pruned automatically.
-  To rebuild from current sources, index into a new database.
+  totals. Each scan reads the files and compares a Keccak digest with the last
+  successful import. Unchanged files skip parsing and database updates.
+  Each changed file replaces its previous declarations in one transaction.
+  Progress counts go to stderr, keeping JSON output compatible with `stats`.
+- After a successful directory scan, sift removes entries for missing files
+  under that canonical directory, including old paths after a rename. A
+  single-file import never prunes other paths. Read errors or parser warnings
+  preserve previous entries for affected files and defer pruning for the scan.
 - `lookup SELECTOR` accepts eight hexadecimal digits with an optional `0x`
   prefix and returns every matching signature.
 - `search TEXT` matches a literal substring of the full signature, ignoring ASCII
@@ -100,6 +104,18 @@ accept `--json`. Direct extraction and `hash` work without a database.
   `uint256` and omit spaces and parameter names.
 - `stats` counts indexed files, distinct signatures, distinct selectors and
   total declaration occurrences.
+
+### Tracing declarations
+
+Add `--sources` to `lookup` or `search` to see the absolute source path,
+declaring contract, interface or library, and occurrence count for each match.
+Text output has one row per origin. JSON retains the total for each signature
+and adds a `sources` array. The parser reports declarations directly present in
+the file and does not expand inherited members.
+
+The first `index` command upgrades older databases automatically. Existing
+counts remain available. Contract names are unknown (`null` in JSON, `-` in
+text) until the corresponding files are indexed again.
 
 ## Testing
 

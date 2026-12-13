@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sift::{
-    database::{Database, Entry, Stats},
+    database::{Database, Entry, Stats, fingerprint},
     output::{output_json, output_tsv},
     selector::{compute_selector, format_selector},
 };
@@ -35,9 +35,19 @@ enum Command {
     /// Index a file or directory and print database totals
     Index { path: PathBuf },
     /// Find all signatures for a four-byte hex selector
-    Lookup { selector: String },
+    Lookup {
+        selector: String,
+        /// Include source paths, declaring contracts and counts
+        #[arg(long)]
+        sources: bool,
+    },
     /// Match a literal substring of a signature, ignoring ASCII case
-    Search { query: String },
+    Search {
+        query: String,
+        /// Include source paths, declaring contracts and counts
+        #[arg(long)]
+        sources: bool,
+    },
     /// Hash a canonical ABI signature verbatim
     Hash { signature: String },
     /// Show database totals
@@ -67,7 +77,7 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{selector}");
             }
         }
-        Some(Command::Lookup { selector }) => {
+        Some(Command::Lookup { selector, sources }) => {
             let hex = selector
                 .strip_prefix("0x")
                 .or_else(|| selector.strip_prefix("0X"))
@@ -75,13 +85,17 @@ fn run(cli: Cli) -> Result<()> {
             if hex.len() != 8 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err("expected eight hexadecimal digits with optional 0x prefix".into());
             }
+            let db = Database::read(&cli.db)?;
             entries(
-                Database::read(&cli.db)?.lookup(&format!("0x{}", hex.to_ascii_lowercase()))?,
+                &db,
+                db.lookup(&format!("0x{}", hex.to_ascii_lowercase()))?,
+                sources,
                 cli.json,
             )?;
         }
-        Some(Command::Search { query }) => {
-            entries(Database::read(&cli.db)?.search(&query)?, cli.json)?
+        Some(Command::Search { query, sources }) => {
+            let db = Database::read(&cli.db)?;
+            entries(&db, db.search(&query)?, sources, cli.json)?
         }
         Some(Command::Stats) => stats(Database::read(&cli.db)?.stats()?, cli.json)?,
         Some(Command::Index { path }) => scan(&path, Some(&cli.db), cli.json)?,
@@ -94,13 +108,32 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-fn entries(rows: Vec<Entry>, json: bool) -> Result<()> {
+fn entries(db: &Database, mut rows: Vec<Entry>, sources: bool, json: bool) -> Result<()> {
+    if sources {
+        db.include_sources(&mut rows)?;
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&rows)?);
     } else {
-        println!("selector\tsignature\toccurrences");
+        println!(
+            "selector\tsignature\toccurrences{}",
+            if sources { "\tpath\tcontract" } else { "" }
+        );
         for row in rows {
-            println!("{}\t{}\t{}", row.selector, row.signature, row.occurrences);
+            if let Some(origins) = row.sources {
+                for origin in origins {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}",
+                        row.selector,
+                        row.signature,
+                        origin.occurrences,
+                        origin.path,
+                        origin.contract.as_deref().unwrap_or("-")
+                    );
+                }
+            } else {
+                println!("{}\t{}\t{}", row.selector, row.signature, row.occurrences);
+            }
         }
     }
     Ok(())
@@ -119,7 +152,13 @@ fn stats(s: Stats, json: bool) -> Result<()> {
 }
 
 fn scan(path: &Path, database: Option<&Path>, json: bool) -> Result<()> {
-    let files = if path.is_dir() {
+    let directory = path.is_dir();
+    let root = if directory && database.is_some() {
+        Some(path.canonicalize()?)
+    } else {
+        None
+    };
+    let files = if directory {
         let mut files = Vec::new();
         for entry in WalkDir::new(path) {
             let entry = entry?;
@@ -136,13 +175,32 @@ fn scan(path: &Path, database: Option<&Path>, json: bool) -> Result<()> {
     };
     let mut db = database.map(Database::open).transpose()?;
     let mut all_functions = Vec::new();
+    let mut updated = 0;
+    let mut unchanged = 0;
+    let mut failed = 0;
     for file in files {
         let source = match std::fs::read_to_string(&file) {
             Ok(source) => source,
             Err(error) => {
+                failed += 1;
                 eprintln!("warning: failed to read {}: {error}", file.display());
                 continue;
             }
+        };
+        let indexed = if let Some(db) = &mut db {
+            let path = file
+                .canonicalize()?
+                .into_os_string()
+                .into_string()
+                .map_err(|_| "source path is not UTF-8")?;
+            let digest = fingerprint(&source);
+            if db.unchanged(&path, &digest)? {
+                unchanged += 1;
+                continue;
+            }
+            Some((db, path, digest))
+        } else {
+            None
         };
         let (functions, diagnostics) = sift::extract_with_diagnostics(&source);
         for error in &diagnostics {
@@ -154,22 +212,24 @@ fn scan(path: &Path, database: Option<&Path>, json: bool) -> Result<()> {
                 error.message
             );
         }
-        if let Some(db) = &mut db {
+        if let Some((db, path, digest)) = indexed {
             if !diagnostics.is_empty() {
+                failed += 1;
                 eprintln!("warning: skipped indexing {}", file.display());
                 continue;
             }
-            db.replace(
-                file.canonicalize()?
-                    .to_str()
-                    .ok_or("source path is not UTF-8")?,
-                &functions,
-            )?;
+            db.store(&path, &functions, Some(&digest))?;
+            updated += 1;
         } else {
             all_functions.extend(functions);
         }
     }
-    if let Some(db) = db {
+    if let Some(mut db) = db {
+        let removed = match root {
+            Some(root) if failed == 0 && root.is_dir() => db.prune_missing(&root)?,
+            _ => 0,
+        };
+        eprintln!("updated {updated}, unchanged {unchanged}, removed {removed}, failed {failed}");
         stats(db.stats()?, json)?;
     } else if json {
         output_json(&all_functions)?;

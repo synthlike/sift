@@ -86,3 +86,64 @@ fn legacy_index_keeps_counts_until_sources_are_refreshed() {
     }
     fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn incremental_scans_only_prune_missing_files_under_a_complete_root() {
+    let dir = std::env::temp_dir().join(format!("sift-scan-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_sift"))
+            .current_dir(&dir)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (
+            serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::create_dir(dir.join("src2")).unwrap();
+    let original = dir.join("src/Shared.sol");
+    let renamed = dir.join("src/Renamed.sol");
+    let other = dir.join("src2/Other.sol");
+    fs::write(
+        &original,
+        "contract A { uint public value; } contract B { function value() public {} }",
+    )
+    .unwrap();
+    fs::write(&other, "contract C { uint public other; }").unwrap();
+    assert_eq!(run(&["index", "."]).0["files"], 2);
+    assert!(run(&["index", "."]).1.contains("updated 0, unchanged 2"));
+    let rows = run(&["search", "value", "--sources"]).0;
+    assert_eq!(rows[0]["occurrences"], 2);
+    let sources = &rows[0]["sources"];
+    assert_eq!(sources[0]["contract"], "A");
+    assert_eq!(sources[1]["contract"], "B");
+    assert_eq!(sources[1]["occurrences"], 1);
+    fs::rename(original, renamed).unwrap();
+    fs::remove_file(other).unwrap();
+    let invalid = dir.join("src/Bad.sol");
+    fs::write(&invalid, "contract Bad { uint public ; }").unwrap();
+    assert_eq!(run(&["index", "src"]).0["files"], 3);
+    fs::remove_file(invalid).unwrap();
+    assert_eq!(run(&["index", "src/Renamed.sol"]).0["files"], 3);
+    assert_eq!(run(&["index", "src"]).0["files"], 2);
+    let found = run(&["lookup", rows[0]["selector"].as_str().unwrap(), "--sources"]).0;
+    assert_eq!(found[0]["occurrences"], 2);
+    assert!(
+        found[0]["sources"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("Renamed.sol")
+    );
+    assert_eq!(run(&["index", "src2"]).0["files"], 1);
+    assert_eq!(run(&["stats"]).0["signatures"], 1);
+    fs::remove_dir_all(dir).unwrap();
+}
