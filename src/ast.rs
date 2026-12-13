@@ -2,6 +2,7 @@
 pub struct Variable {
     pub type_name: Type,
     pub name: String,
+    pub contract: Option<String>,
     pub visibility: Visibility,
     pub returns: Parameter,
 }
@@ -38,6 +39,7 @@ impl Variable {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     pub name: String,
+    pub contract: Option<String>,
     pub parameters: Vec<Parameter>,
     pub visibility: Visibility,
     pub mutability: Option<Mutability>,

@@ -107,3 +107,24 @@ fn errors_go_to_stderr_and_later_functions_survive() {
         "{warnings}"
     );
 }
+
+#[test]
+fn declarations_keep_their_own_container_after_getter_reordering() {
+    let functions = extract_functions(
+        "interface I { function value() external view returns(uint); }
+        contract A is I { uint public override value; }
+        library B { function value() external pure returns(uint) { return 1; } }",
+    );
+    assert_eq!(
+        functions
+            .iter()
+            .map(|f| f.contract.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("I"), Some("B"), Some("A")]
+    );
+    assert!(
+        serde_json::to_value(&functions).unwrap()[0]
+            .get("contract")
+            .is_none()
+    );
+}

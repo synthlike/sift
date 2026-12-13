@@ -8,6 +8,8 @@ pub struct FunctionOutput {
     pub signature: String,
     #[serde(skip_serializing)]
     pub visibility: String,
+    #[serde(skip_serializing)]
+    pub contract: Option<String>,
 }
 
 impl FunctionOutput {
@@ -25,6 +27,7 @@ impl FunctionOutput {
         FunctionOutput {
             selector: format_selector(&selector),
             signature,
+            contract: func.contract.clone(),
             visibility,
         }
     }
@@ -40,6 +43,7 @@ impl FunctionOutput {
         Some(FunctionOutput {
             selector: format_selector(&selector),
             signature,
+            contract: var.contract.clone(),
             visibility: "public".to_string(),
         })
     }

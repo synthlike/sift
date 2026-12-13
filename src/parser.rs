@@ -6,6 +6,7 @@ use crate::{
 pub struct Parser {
     tokens: Vec<Token>,
     position: usize,
+    contract: Option<String>,
     pub(crate) errors: Vec<(usize, String)>,
 }
 
@@ -14,6 +15,7 @@ impl Parser {
         Parser {
             tokens,
             position: 0,
+            contract: None,
             errors: Vec::new(),
         }
     }
@@ -148,6 +150,7 @@ impl Parser {
         };
 
         Ok(Variable {
+            contract: self.contract.clone(),
             type_name,
             name,
             visibility,
@@ -190,6 +193,7 @@ impl Parser {
         }
 
         Ok(Function {
+            contract: self.contract.clone(),
             name,
             parameters,
             visibility,
@@ -370,6 +374,10 @@ impl Parser {
             match self.current() {
                 t if Self::container(t) => {
                     self.advance();
+                    self.contract = match self.current() {
+                        Token::Identifier(name) => Some(name.clone()),
+                        _ => None,
+                    };
                     while !matches!(
                         self.current(),
                         Token::LeftBrace | Token::Semicolon | Token::Eof
@@ -380,6 +388,7 @@ impl Parser {
                     self.advance();
                 }
                 Token::RightBrace => {
+                    self.contract = None;
                     inside = snippet;
                     self.advance();
                 }
