@@ -21,7 +21,7 @@ selector    signature                  occurrences
 This example starts with an empty index. Run it from the repository root
 after installing sift.
 
-## Install from source
+## Install
 
 Install [Rust and Cargo](https://rustup.rs/) and a C compiler for the bundled
 SQLite build. The CLI works without a Solidity compiler.
@@ -113,6 +113,12 @@ Check complex signatures against the compiler's method identifiers.
 Direct extraction can return partial results with a successful exit status.
 Check stderr for warnings with file, line and column. Rust callers can use
 `sift::extract_with_diagnostics` to inspect warnings alongside the results.
+
+## Related tools
+
+- [scent](https://github.com/synthlike/scent) annotates bytecode listings with signatures from `sift --json`.
+- [skim](https://github.com/synthlike/skim) labels storage reports with the same JSON.
+- [slurp](https://github.com/synthlike/slurp) collects calldata whose selectors you can look up here.
 
 ## Development
 
