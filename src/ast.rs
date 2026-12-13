@@ -17,18 +17,20 @@ impl Variable {
     }
 
     fn getter_params(&self, t: &Type) -> Vec<String> {
-        match t {
-            Type::Array(_) | Type::FixedArray(_, _) => {
-                vec!["uint256".to_string()]
-            }
-            Type::Mapping(key, value) => {
-                let mut params = vec![key.canonical()];
-                if let Type::Mapping(_, _) = value.as_ref() {
-                    params.extend(self.getter_params(value));
+        let mut params = Vec::new();
+        let mut current = t;
+        loop {
+            current = match current {
+                Type::Array(inner) | Type::FixedArray(inner, _) => {
+                    params.push("uint256".to_string());
+                    inner
                 }
-                params
-            }
-            Type::Elementary(_) => vec![],
+                Type::Mapping(key, value) => {
+                    params.push(key.canonical());
+                    value
+                }
+                Type::Elementary(_) => return params,
+            };
         }
     }
 }

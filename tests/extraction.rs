@@ -31,3 +31,19 @@ fn cli_json_matches_library() {
         serde_json::to_value(extract_functions(include_str!("../assets/counter.sol"))).unwrap()
     );
 }
+
+#[test]
+fn nested_array_dimensions_and_getter_indices() {
+    let functions = extract_functions(include_str!("fixtures/Arrays.sol"));
+    assert_eq!(
+        functions
+            .iter()
+            .map(|f| f.signature.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "write(uint256[][2])",
+            "rows(address,uint256,uint256)",
+            "matrix(uint256,uint256)"
+        ]
+    );
+}

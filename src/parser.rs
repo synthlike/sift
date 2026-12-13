@@ -205,7 +205,7 @@ impl Parser {
             return Ok(Type::Mapping(Box::new(key_type), Box::new(value_type)));
         }
 
-        let base_type = match self.current() {
+        let mut base_type = match self.current() {
             Token::Type(t) => {
                 let type_name = t.clone();
                 self.advance();
@@ -219,28 +219,18 @@ impl Parser {
             _ => return Err("expected type".to_string()),
         };
 
-        // array?
-        if self.current() == &Token::LeftBracket {
+        while self.current() == &Token::LeftBracket {
             self.advance();
-
-            if let Token::Number(size_str) = self.current() {
-                let size: usize = size_str
-                    .parse()
-                    .map_err(|_| "invalid array size".to_string())?;
+            base_type = if let Token::Number(size) = self.current() {
+                let size = size.parse().map_err(|_| "invalid array size")?;
                 self.advance();
-                self.expect(Token::RightBracket)?;
-                Ok(Type::FixedArray(Box::new(base_type), size))
-            } else if self.current() == &Token::RightBracket {
-                // dynamic array
-                self.advance();
-                Ok(Type::Array(Box::new(base_type)))
+                Type::FixedArray(Box::new(base_type), size)
             } else {
-                println!("current: {:?}", self.current());
-                Err("invalid array syntax".to_string())
-            }
-        } else {
-            Ok(base_type)
+                Type::Array(Box::new(base_type))
+            };
+            self.expect(Token::RightBracket)?;
         }
+        Ok(base_type)
     }
 
     fn parse_visibility(&mut self, default: Visibility) -> Visibility {
