@@ -49,7 +49,7 @@ impl Database {
             && !tx
                 .prepare("SELECT * FROM occurrences")?
                 .column_names()
-                .contains(&"contract");
+                .any(|name| name == "contract");
         if legacy {
             tx.execute_batch(
                 "DROP TRIGGER IF EXISTS prune_signature;
@@ -184,7 +184,7 @@ impl Database {
             .0
             .prepare("SELECT * FROM occurrences")?
             .column_names()
-            .contains(&"contract")
+            .any(|name| name == "contract")
         {
             "nullif(o.contract,'')"
         } else {
