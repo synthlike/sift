@@ -1,132 +1,134 @@
 # sift
 
-sift is a simple CLI tool for extracting function selectors from Solidity source code.  
-It can be used to maintain a local database of function selectors parsed from Solidity code.
+Find out which Solidity functions match a four-byte EVM selector and where
+they are declared. sift extracts signatures from source files and can save
+them in a local SQLite index for offline searches.
 
-SQLite is bundled. Vyper support is planned.
+```console
+$ sift hash 'transfer(address,uint256)'
+0xa9059cbb
+$ sift index assets/erc20.sol
+updated 1, unchanged 0, removed 0, failed 0
+files        1
+signatures   11
+selectors    11
+occurrences  11
+$ sift lookup 0xa9059cbb
+selector    signature                  occurrences
+0xa9059cbb  transfer(address,uint256)  1
+```
 
-**Note:** This is a personal learning project. While functional, it may not cover every edge case in the Solidity grammar.
+This example starts with an empty index. Run it from the repository root
+after installing sift.
 
-## Installation
+## Install from source
 
-Ensure you have [Rust and Cargo installed](https://rustup.rs/).
+Install [Rust and Cargo](https://rustup.rs/) and a C compiler for the bundled
+SQLite build. The CLI works without a Solidity compiler.
 
-```bash
+```sh
 git clone https://github.com/synthlike/sift.git
 cd sift
-cargo build --release
+cargo install --locked --path .
+sift --version
 ```
 
-The binary will be located at `./target/release/sift`.
+For a local build, run `cargo build --release --locked` and use
+`./target/release/sift` in place of `sift`.
 
-## Usage
+## Extract selectors without a database
 
-You can run `sift` against a single file or a directory.
+Pass a single file or a directory. sift scans directories recursively for
+`.sol` files and includes public and external functions plus compiler-generated
+getters for public state variables.
 
-```bash
-$ ./sift assets/erc20.sol
-
-selector    signature
-0xa9059cbb  transfer(address,uint256)
-0x095ea7b3  approve(address,uint256)
-0x23b872dd  transferFrom(address,address,uint256)
-0x40c10f19  mint(address,uint256)
-0x9dc29fac  burn(address,uint256)
+```console
+$ sift assets/counter.sol
+selector        signature
+0x3fb5c1cb      setNumber(uint256)
+0xd09de08a      increment()
+0x8381f58a      number()
 ```
 
-Use the `--json` flag to get a structured array, useful for piping into tools like `jq`.
+All commands accept `--json` (or `-j`). To keep one row per signature across
+multiple files, pipe the output to [jq](https://jqlang.org/).
 
-```bash
-$ ./sift --json assets/erc20.sol
+```sh
+sift --json assets | jq 'unique_by(.signature)'
 ```
 
-```json
-[
-  {
-    "selector": "0xa9059cbb",
-    "signature": "transfer(address,uint256)"
-  },
-  {
-    "selector": "0x095ea7b3",
-    "signature": "approve(address,uint256)"
-  },
-  {
-    "selector": "0x23b872dd",
-    "signature": "transferFrom(address,address,uint256)"
-  },
-  {
-    "selector": "0x40c10f19",
-    "signature": "mint(address,uint256)"
-  },
-  {
-    "selector": "0x9dc29fac",
-    "signature": "burn(address,uint256)"
-  }
-]
+**Different signatures can share a selector.** For example, `burn(uint256)`
+and `collate_propagate_storage(bytes16)` both hash to `0x42966c68`.
+Deduplicating by selector would discard a valid candidate.
+
+## Build and query an index
+
+The default database is `sift.sqlite3` in the working directory. Use
+`--db PATH` to choose another file. Only `index` creates or updates the database.
+
+```sh
+sift --db contracts.sqlite3 index assets
+sift --db contracts.sqlite3 lookup 0xa9059cbb --sources
+sift --db contracts.sqlite3 search transfer --sources --json
+sift --db contracts.sqlite3 stats
 ```
 
-Sift can also be run against a directory of Solidity files, and duplicates can be removed using jq.
+| Command | Behavior |
+| --- | --- |
+| `index PATH` | Import a file or directory and print totals for the whole database. |
+| `lookup SELECTOR` | Return every indexed signature matching eight hex digits, with or without `0x`. |
+| `search TEXT` | Find a literal substring anywhere in a signature, ignoring ASCII case. |
+| `stats` | Count files, distinct signatures, distinct selectors and declaration occurrences. |
+| `hash SIGNATURE` | Hash the exact input without opening a database. Use canonical ABI types such as `uint256` and omit spaces and parameter names. |
 
-```bash
-$ ./sift --json assets | jq 'unique_by(.signature)'
-```
+Use `--sources` with `lookup` or `search` to trace a match to its absolute
+file path and declaring contract, interface or library. Text output gives
+one row per origin. JSON keeps the total occurrence count for each signature
+and adds a `sources` array with per-origin counts.
 
-Deduplicate by signature to preserve distinct signatures with the same four-byte selector.
+### Refresh an index
 
-## Local SQLite index
+Run the same `index` command again. sift reads each file and compares its
+Keccak digest with the last successful import. Unchanged files skip parsing
+and database writes. Each changed file replaces its declarations in a single
+transaction. Progress goes to stderr, so `index --json` and `stats --json`
+share the same output format.
 
-```bash
-sift index ./assets
-sift lookup 0xa9059cbb --sources
-sift search transfer --sources --json
-sift hash "transfer(address,uint256)"
-sift stats --json
-```
-
-The default database is `sift.sqlite3` in the current directory. Use the same
-`--db PATH` for indexing and querying from different directories. All commands
-accept `--json`. Direct extraction and `hash` work without a database.
-
-- `index PATH` scans a file or a directory of Solidity files and prints database
-  totals. Each scan reads the files and compares a Keccak digest with the last
-  successful import. Unchanged files skip parsing and database updates.
-  Each changed file replaces its previous declarations in one transaction.
-  Progress counts go to stderr, keeping JSON output compatible with `stats`.
-- After a successful directory scan, sift removes entries for missing files
-  under that canonical directory, including old paths after a rename. A
-  single-file import never prunes other paths. Read errors or parser warnings
-  preserve previous entries for affected files and defer pruning for the scan.
-- `lookup SELECTOR` accepts eight hexadecimal digits with an optional `0x`
-  prefix and returns every matching signature.
-- `search TEXT` matches a literal substring of the full signature, ignoring ASCII
-  case. Each result includes the number of declarations across indexed files.
-- `hash SIGNATURE` hashes the exact input. Use canonical ABI types such as
-  `uint256` and omit spaces and parameter names.
-- `stats` counts indexed files, distinct signatures, distinct selectors and
-  total declaration occurrences.
-
-### Tracing declarations
-
-Add `--sources` to `lookup` or `search` to see the absolute source path,
-declaring contract, interface or library, and occurrence count for each match.
-Text output has one row per origin. JSON retains the total for each signature
-and adds a `sources` array. The parser reports declarations directly present in
-the file and does not expand inherited members.
+A successful directory scan removes entries for missing files under that
+directory, including old paths after a rename. Indexing a single file never
+prunes other files. Read errors and parser warnings preserve the previous
+entries for affected files and defer pruning for the scan.
 
 The first `index` command upgrades older databases automatically. Existing
-counts remain available. Contract names are unknown (`null` in JSON, `-` in
-text) until the corresponding files are indexed again.
+counts remain available. Contract names appear as `null` in JSON or `-` in
+text until the corresponding files are indexed again.
 
-## Testing
+## Parser limits
 
-Run `cargo test` for unit and integration tests. With Solidity 0.8.13 or a later
-0.8.x compiler on your PATH, run `cargo test --test solc -- --ignored` to compare
-signatures and selectors against the compiler for four standalone contracts.
+sift uses a handwritten Solidity parser. It reads declarations in the source
+and does not resolve imports, expand inherited members or fully canonicalize
+user-defined types. Unsupported declarations may be skipped silently.
+Check complex signatures against the compiler's method identifiers.
 
-## Diagnostics
+Direct extraction can return partial results with a successful exit status.
+Check stderr for warnings with file, line and column. Rust callers can use
+`sift::extract_with_diagnostics` to inspect warnings alongside the results.
 
-When a function or state variable fails to parse, sift writes a warning with
-the file, line and column to stderr and continues scanning. Output may be
-partial even when the command succeeds. Library callers can use
-`extract_with_diagnostics` to inspect these warnings. The parser skips
-unsupported declarations and does not validate the entire Solidity source.
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```
+
+With `solc` 0.8.13 or a later 0.8.x release on your PATH, compare the
+fixture signatures and selectors with the compiler.
+
+```sh
+cargo test --locked --test solc -- --ignored
+```
+
+## License
+
+[MIT](LICENSE)
