@@ -47,3 +47,15 @@ fn nested_array_dimensions_and_getter_indices() {
         ]
     );
 }
+
+#[test]
+fn modifiers_preserve_visibility_and_signatures() {
+    let functions = extract_functions(include_str!("fixtures/Modifiers.sol"));
+    assert_eq!(
+        functions
+            .iter()
+            .map(|f| f.signature.as_str())
+            .collect::<Vec<_>>(),
+        ["send(address,uint256)", "limit()", "owner()"]
+    );
+}

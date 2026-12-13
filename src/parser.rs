@@ -63,9 +63,58 @@ impl Parser {
         }
     }
 
+    fn skip_arguments(&mut self) -> Result<(), String> {
+        self.expect(Token::LeftParen)?;
+        let mut depth = 1;
+        while depth > 0 {
+            match self.current() {
+                Token::LeftParen => depth += 1,
+                Token::RightParen => depth -= 1,
+                Token::Eof
+                | Token::Function
+                | Token::Semicolon
+                | Token::LeftBrace
+                | Token::RightBrace => return Err("expected closing parenthesis".into()),
+                _ => {}
+            }
+            self.advance();
+        }
+        Ok(())
+    }
+
+    fn modifiers(
+        &mut self,
+        default: Visibility,
+        function: bool,
+    ) -> Result<(Visibility, Option<Mutability>), String> {
+        let mut visibility = default;
+        let mut mutability = None;
+        loop {
+            match self.current() {
+                Token::External | Token::Public | Token::Private | Token::Internal => {
+                    visibility = self.parse_visibility(visibility)
+                }
+                Token::View | Token::Pure | Token::Payable if function => {
+                    mutability = self.parse_state_mutability()
+                }
+                Token::Identifier(name)
+                    if function
+                        || matches!(name.as_str(), "constant" | "immutable" | "override") =>
+                {
+                    self.advance();
+                    if self.current() == &Token::LeftParen {
+                        self.skip_arguments()?;
+                    }
+                }
+                _ => break,
+            }
+        }
+        Ok((visibility, mutability))
+    }
+
     pub fn parse_variable(&mut self) -> Result<Variable, String> {
         let type_name = self.parse_type()?;
-        let visibility = self.parse_visibility(Visibility::Internal);
+        let (visibility, _) = self.modifiers(Visibility::Internal, false)?;
 
         let name = match self.current() {
             Token::Identifier(n) => {
@@ -110,8 +159,7 @@ impl Parser {
         let parameters = self.parse_parameter_list()?;
         self.expect(Token::RightParen)?;
 
-        let visibility = self.parse_visibility(Visibility::Public);
-        let mutability = self.parse_state_mutability();
+        let (visibility, mutability) = self.modifiers(Visibility::Public, true)?;
         let returns = if self.current() == &Token::Returns {
             self.advance();
             self.expect(Token::LeftParen)?;
@@ -157,6 +205,11 @@ impl Parser {
     fn parse_parameter(&mut self) -> Result<Parameter, String> {
         let type_name = self.parse_type()?;
 
+        if matches!(&type_name, Type::Elementary(name) if name == "address")
+            && self.current() == &Token::Payable
+        {
+            self.advance();
+        }
         let data_location = match self.current() {
             Token::Memory => {
                 self.advance();

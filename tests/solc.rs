@@ -7,6 +7,7 @@ fn selectors_match_solc() {
         "assets/counter.sol",
         "tests/fixtures/Visibility.sol",
         "tests/fixtures/Arrays.sol",
+        "tests/fixtures/Modifiers.sol",
     ] {
         let output = Command::new("solc")
             .args(["--combined-json", "hashes", path])

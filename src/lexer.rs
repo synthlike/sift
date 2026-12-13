@@ -1,6 +1,7 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     Contract,
+    Literal,
     Function,
     Mapping,
     Public,
@@ -17,7 +18,7 @@ pub enum Token {
     Return,
 
     LeftParen,    // (
-    RightParen,   // }
+    RightParen,   // )
     LeftBrace,    // {
     RightBrace,   // }
     LeftBracket,  // [
@@ -152,6 +153,19 @@ impl Lexer {
         };
 
         match ch {
+            '"' | '\'' => {
+                self.advance();
+                while let Some(c) = self.current {
+                    self.advance();
+                    if c == ch {
+                        break;
+                    }
+                    if c == '\\' && self.current.is_some() {
+                        self.advance();
+                    }
+                }
+                Token::Literal
+            }
             '(' => {
                 self.advance();
                 Token::LeftParen
@@ -215,12 +229,11 @@ impl Lexer {
                     "return" => Token::Return,
 
                     // types
-                    s if s.starts_with("uint")
-                        || s.starts_with("int")
-                        || s.starts_with("bytes")
-                        || s == "address"
-                        || s == "bool"
-                        || s == "string" =>
+                    s if matches!(s, "address" | "bool" | "string")
+                        || ["uint", "int", "bytes"].iter().any(|prefix| {
+                            s.strip_prefix(prefix)
+                                .is_some_and(|suffix| suffix.bytes().all(|b| b.is_ascii_digit()))
+                        }) =>
                     {
                         Token::Type(ident)
                     }
