@@ -59,3 +59,30 @@ fn modifiers_preserve_visibility_and_signatures() {
         ["send(address,uint256)", "limit()", "owner()"]
     );
 }
+
+#[test]
+fn only_contract_members_are_extracted() {
+    let source = r#"
+        function helper() pure returns (uint) { return 1; }
+        interface I { function read() external view returns (uint); }
+        abstract contract Base is I {
+            struct Record { uint id; }
+            event Changed(uint value);
+            constructor() { string memory s = "} function ghost() external {"; }
+            uint public override read;
+            function update() virtual external;
+        }
+        library Utils { function double(uint x) internal pure returns (uint) { return x+x; } }
+        contract Derived is Base {
+            function update() public override(Base) { read++; }
+        }
+    "#;
+    let functions = extract_functions(source);
+    assert_eq!(
+        functions
+            .iter()
+            .map(|f| f.signature.as_str())
+            .collect::<Vec<_>>(),
+        ["read()", "update()", "update()", "read()"]
+    );
+}

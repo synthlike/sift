@@ -125,9 +125,19 @@ impl Parser {
             _ => return Err(format!("expected identifier, found: {:?}", self.current())),
         };
 
-        if self.current() == &Token::Semicolon {
-            self.advance();
+        if self.current() == &Token::Unknown('=') {
+            while !matches!(
+                self.current(),
+                Token::Semicolon | Token::Function | Token::Eof | Token::RightBrace
+            ) {
+                if self.current() == &Token::LeftBrace {
+                    self.advance_braced_block();
+                } else {
+                    self.advance();
+                }
+            }
         }
+        self.expect(Token::Semicolon)?;
 
         let returns = Parameter {
             type_name: type_name.clone(),
@@ -170,7 +180,12 @@ impl Parser {
             None
         };
 
-        self.advance_braced_block();
+        match self.current() {
+            Token::Semicolon => self.advance(),
+            Token::LeftBrace => self.advance_braced_block(),
+            Token::Eof => {}
+            _ => return Err("expected function body or semicolon".into()),
+        }
 
         Ok(Function {
             name,
@@ -316,30 +331,72 @@ impl Parser {
         }
     }
 
+    fn container(token: &Token) -> bool {
+        matches!(token, Token::Contract)
+            || matches!(token, Token::Identifier(s) if matches!(s.as_str(), "interface" | "library"))
+    }
+
+    // Consume an unsupported declaration or recover at the next member.
+    fn skip_member(&mut self) {
+        loop {
+            match self.current() {
+                Token::LeftBrace => {
+                    self.advance_braced_block();
+                    return;
+                }
+                Token::Semicolon => {
+                    self.advance();
+                    return;
+                }
+                Token::Function | Token::RightBrace | Token::Eof => return,
+                t if Self::container(t) => return,
+                _ => self.advance(),
+            }
+        }
+    }
+
     pub fn parse_all_symbols(&mut self) -> (Vec<Function>, Vec<Variable>) {
         let mut functions = Vec::new();
         let mut variables = Vec::new();
+        // Keep accepting standalone member snippets without a contract wrapper.
+        let snippet = !self.tokens.iter().any(|t| {
+            Self::container(t) || matches!(t, Token::Identifier(name) if name == "pragma")
+        });
+        let mut inside = snippet;
 
         while self.current() != &Token::Eof {
-            if self.current() == &Token::Function {
-                match self.parse_function() {
+            match self.current() {
+                t if Self::container(t) => {
+                    self.advance();
+                    while !matches!(
+                        self.current(),
+                        Token::LeftBrace | Token::Semicolon | Token::Eof
+                    ) {
+                        self.advance();
+                    }
+                    inside = self.current() == &Token::LeftBrace;
+                    self.advance();
+                }
+                Token::RightBrace => {
+                    inside = snippet;
+                    self.advance();
+                }
+                Token::Function if inside => match self.parse_function() {
                     Ok(func) => functions.push(func),
-                    Err(_) => {
-                        self.advance();
-                    }
-                }
-            } else if matches!(self.current(), Token::Type(_) | Token::Mapping) {
-                match self.parse_variable() {
+                    Err(_) => self.skip_member(),
+                },
+                Token::Type(_) | Token::Mapping if inside => match self.parse_variable() {
                     Ok(var) => variables.push(var),
-                    Err(_) => {
-                        self.advance();
-                    }
+                    Err(_) => self.skip_member(),
+                },
+                Token::Function => {
+                    self.advance();
+                    self.skip_member();
                 }
-            } else {
-                self.advance();
+                Token::LeftBrace => self.advance_braced_block(),
+                _ => self.skip_member(),
             }
         }
-
         (functions, variables)
     }
 }
