@@ -40,6 +40,8 @@ pub struct Lexer {
     input: Vec<char>,
     position: usize,
     current: Option<char>,
+    location: (usize, usize),
+    start: (usize, usize),
 }
 
 impl Lexer {
@@ -51,10 +53,17 @@ impl Lexer {
             input: chars,
             position: 0,
             current,
+            location: (1, 1),
+            start: (1, 1),
         }
     }
 
     fn advance(&mut self) {
+        if self.current == Some('\n') {
+            self.location = (self.location.0 + 1, 1);
+        } else {
+            self.location.1 += 1;
+        }
         self.position += 1;
         self.current = self.input.get(self.position).copied();
     }
@@ -147,6 +156,7 @@ impl Lexer {
             }
         }
 
+        self.start = self.location;
         let ch = match self.current {
             Some(c) => c,
             None => return Token::Eof,
@@ -252,20 +262,23 @@ impl Lexer {
     }
 
     pub fn tokenize(&mut self) -> Vec<Token> {
-        let mut tokens = Vec::new();
+        self.tokenize_with_positions(|_| {})
+    }
 
+    pub(crate) fn tokenize_with_positions(
+        &mut self,
+        mut record: impl FnMut((usize, usize)),
+    ) -> Vec<Token> {
+        let mut tokens = Vec::new();
         loop {
             let token = self.next_token();
-
-            if token == Token::Eof {
-                tokens.push(token);
-                break;
-            }
-
+            record(self.start);
+            let done = token == Token::Eof;
             tokens.push(token);
+            if done {
+                return tokens;
+            }
         }
-
-        tokens
     }
 }
 

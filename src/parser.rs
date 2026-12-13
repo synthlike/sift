@@ -6,6 +6,7 @@ use crate::{
 pub struct Parser {
     tokens: Vec<Token>,
     position: usize,
+    pub(crate) errors: Vec<(usize, String)>,
 }
 
 impl Parser {
@@ -13,6 +14,7 @@ impl Parser {
         Parser {
             tokens,
             position: 0,
+            errors: Vec::new(),
         }
     }
 
@@ -383,11 +385,17 @@ impl Parser {
                 }
                 Token::Function if inside => match self.parse_function() {
                     Ok(func) => functions.push(func),
-                    Err(_) => self.skip_member(),
+                    Err(message) => {
+                        self.errors.push((self.position, message));
+                        self.skip_member();
+                    }
                 },
                 Token::Type(_) | Token::Mapping if inside => match self.parse_variable() {
                     Ok(var) => variables.push(var),
-                    Err(_) => self.skip_member(),
+                    Err(message) => {
+                        self.errors.push((self.position, message));
+                        self.skip_member();
+                    }
                 },
                 Token::Function => {
                     self.advance();

@@ -86,3 +86,24 @@ fn only_contract_members_are_extracted() {
         ["read()", "update()", "update()", "read()"]
     );
 }
+
+#[test]
+fn errors_go_to_stderr_and_later_functions_survive() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sift"))
+        .args(["--json", "tests/fixtures/Invalid.sol"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json.as_array().unwrap().len(), 1);
+    assert_eq!(json[0]["signature"], "valid()");
+    let warnings = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        warnings.contains("Invalid.sol:3:17: warning:"),
+        "{warnings}"
+    );
+    assert!(
+        warnings.contains("Invalid.sol:4:26: warning:"),
+        "{warnings}"
+    );
+}

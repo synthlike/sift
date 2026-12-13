@@ -75,4 +75,12 @@ $ ./sift --json assets | jq 'unique_by(.selector)'
 
 Run `cargo test` for unit and integration tests. With Solidity 0.8.13 or a later
 0.8.x compiler on your PATH, run `cargo test --test solc -- --ignored` to compare
-signatures and selectors against the compiler for three standalone contracts.
+signatures and selectors against the compiler for four standalone contracts.
+
+## Diagnostics
+
+When a function or state variable fails to parse, sift writes a warning with
+the file, line and column to stderr and continues scanning. Output may be
+partial even when the command succeeds. Library callers can use
+`extract_with_diagnostics` to inspect these warnings. The parser skips
+unsupported declarations and does not validate the entire Solidity source.

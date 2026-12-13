@@ -30,7 +30,19 @@ fn main() {
 
     for file in files {
         match std::fs::read_to_string(&file) {
-            Ok(source) => all_functions.extend(sift::extract_functions(&source)),
+            Ok(source) => {
+                let (functions, diagnostics) = sift::extract_with_diagnostics(&source);
+                for error in diagnostics {
+                    eprintln!(
+                        "{}:{}:{}: warning: {}",
+                        file.display(),
+                        error.line,
+                        error.column,
+                        error.message
+                    );
+                }
+                all_functions.extend(functions);
+            }
             Err(e) => {
                 eprintln!("warning: failed to read {}: {}", file.display(), e);
             }
